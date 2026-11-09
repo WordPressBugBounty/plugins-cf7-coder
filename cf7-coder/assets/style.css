@@ -1,17 +1,170 @@
-.CodeMirror {
-	margin-top: 15px;
+/* ---------- Code editors ---------- */
+
+.cf7c-form-editor,
+.cf7c-mail-editor,
+.cf7c-css-editor {
 	box-shadow: 0 0 0 transparent;
 	resize: vertical;
+}
+
+.cf7c-form-editor {
 	min-height: 800px;
 }
 
-.wpcf7-custom-css {
-	margin: 15px 0 0 46px;
+.cf7c-mail-editor {
+	min-height: 360px;
 }
 
-.wpcf7-custom-css ul {
-	margin-left: 15px;
-	list-style: square;
+.cf7c-css-editor {
+	min-height: 240px;
+}
+
+.cf7c-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+	margin: 15px 0 6px;
+}
+
+.cf7c-toolbar-hint {
+	margin-right: auto;
+	color: #646970;
+	font-size: 12px;
+}
+
+.cf7c-toolbar .button .dashicons {
+	font-size: 16px;
+	width: 16px;
+	height: 16px;
+	vertical-align: text-bottom;
+}
+
+.cf7c-toolbar .button[aria-pressed="true"] {
+	background: #f0f0f1;
+	border-color: #2271b1;
+	color: #2271b1;
+}
+
+/* Fullscreen: above the admin bar and menu; the toolbar stays on top. */
+.CodeMirror.CodeMirror-fullscreen {
+	top: 44px;
+	z-index: 100000;
+	min-height: 0;
+	margin: 0;
+	resize: none;
+}
+
+.cf7c-toolbar.is-fullscreen {
+	position: fixed;
+	top: 0;
+	left: 0;
+	right: 0;
+	z-index: 100001;
+	height: 44px;
+	margin: 0;
+	padding: 0 12px;
+	background: #1d2327;
+	box-sizing: border-box;
+}
+
+.cf7c-toolbar.is-fullscreen .cf7c-toolbar-hint {
+	color: #c3c4c7;
+}
+
+.CodeMirror-hints {
+	z-index: 100002;
+}
+
+/* Contact Form 7 form-tags and mail-tags */
+.CodeMirror .cm-cf7-bracket,
+.CodeMirror .cm-cf7-type {
+	color: #b0006a;
+	font-weight: 600;
+}
+
+.CodeMirror .cm-cf7-name {
+	color: #0055b3;
+	font-weight: 600;
+}
+
+.CodeMirror .cm-cf7-option {
+	color: #6f42c1;
+}
+
+.CodeMirror .cm-cf7-value {
+	color: #1a7f37;
+}
+
+.CodeMirror .cm-cf7-mailtag {
+	color: #b0006a;
+	font-weight: 600;
+	background: rgba(176, 0, 106, 0.07);
+	border-radius: 2px;
+}
+
+.cm-s-material .cm-cf7-bracket,
+.cm-s-material .cm-cf7-type,
+.cm-s-material .cm-cf7-mailtag {
+	color: #ff79c6;
+}
+
+.cm-s-material .cm-cf7-mailtag {
+	background: rgba(255, 121, 198, 0.12);
+}
+
+.cm-s-material .cm-cf7-name {
+	color: #82aaff;
+}
+
+.cm-s-material .cm-cf7-option {
+	color: #c792ea;
+}
+
+.cm-s-material .cm-cf7-value {
+	color: #c3e88d;
+}
+
+/* ---------- Extras panel ---------- */
+
+.cf7c-panel h3 {
+	margin: 2em 0 0;
+	padding-bottom: 6px;
+	border-bottom: 1px solid #dcdcde;
+}
+
+.cf7c-panel .form-table th {
+	width: 180px;
+}
+
+.cf7c-panel .form-table td p {
+	margin: 0 0 8px;
+}
+
+.cf7c-suboptions {
+	margin: 8px 0 0 24px;
+}
+
+.cf7c-panel input[type="datetime-local"] {
+	margin-right: 8px;
+}
+
+.cf7c-panel-footer {
+	margin-top: 2em;
+	color: #646970;
+}
+
+/* ---------- Status box ---------- */
+
+.cf7c-sidebar-notice {
+	margin: 0 0 6px;
+	padding: 4px 8px;
+	border-left: 4px solid #dba617;
+	background: #fcf9e8;
+}
+
+.cf7c-open-extras {
+	text-align: left;
 }
 
 .has-tooltip {
