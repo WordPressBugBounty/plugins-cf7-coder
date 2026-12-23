@@ -10,6 +10,7 @@
 
   const editors = []; // { cm, textarea, kind }
   let formEditor = null;
+  let knownTags = new Set(); // Mail-tags that the form template provides.
   let dark = !!cfg.dark;
 
   /* ---------------------------------------------------------------------------
@@ -99,13 +100,38 @@
     };
 
     // [your-name], [_site_url] ...
+    // Brackets inside <style> and comments are not checked: selectors, Outlook conditions.
     const mailOverlay = {
-      token: function (stream) {
-        if (stream.match(/^\[[a-zA-Z_][0-9a-zA-Z:._-]*\]/)) {
-          return 'cf7-mailtag';
+      startState: function () {
+        return { skip: '' };
+      },
+      copyState: function (state) {
+        return { skip: state.skip };
+      },
+      token: function (stream, state) {
+        const tag = stream.match(/^\[([a-zA-Z_][0-9a-zA-Z:._-]*)(?:\s+(?:"[^"]*"|'[^']*'))*\s*\]/);
+        if (tag) {
+          if (isKnownMailTag(tag[1])) {
+            return tag[1] === 'endif' ? null : 'cf7-mailtag';
+          }
+          return state.skip ? null : 'cf7-mailtag-unknown';
         }
+
+        if (state.skip) {
+          if (stream.match(state.skip === 'style' ? /^<\/style/i : /^-->/)) {
+            state.skip = '';
+            return null;
+          }
+        } else if (stream.match(/^<style/i)) {
+          state.skip = 'style';
+          return null;
+        } else if (stream.match(/^<!--/)) {
+          state.skip = 'comment';
+          return null;
+        }
+
         stream.next();
-        while (!stream.eol() && stream.peek() !== '[') {
+        while (!stream.eol() && '[<-'.indexOf(stream.peek()) === -1) {
           stream.next();
         }
         return null;
@@ -143,6 +169,144 @@
     }
 
     return names;
+  }
+
+  /* ---------------------------------------------------------------------------
+   * Mail check: tags of the mail that the form doesn't have (a typo, a renamed field).
+   * ------------------------------------------------------------------------- */
+
+  function isKnownMailTag(tag) {
+    if (tag.charAt(0) === '_') {
+      // Special mail-tags; [_raw_name] and [_format_name "..."] refer to a field.
+      const field = tag.match(/^_(?:raw|format)_(.+)$/);
+      return !field || knownTags.has(field[1]);
+    }
+    return tag === 'endif' || knownTags.has(tag);
+  }
+
+  // Names of the form-tags and of the fields written in plain HTML: CF7 replaces both.
+  function collectKnownTags() {
+    const source = $('#wpcf7-form').val() || '';
+    const names = new Set(cfg.extraTags || []);
+    const tags = /\[\s*[a-zA-Z_][0-9a-zA-Z:._-]*\*?\s+([a-zA-Z][0-9a-zA-Z:._-]*)/g;
+    const fields = /\sname\s*=\s*["']?([a-zA-Z][0-9a-zA-Z:._-]*)/g;
+    let match;
+
+    while ((match = tags.exec(source))) {
+      names.add(match[1]);
+    }
+    while ((match = fields.exec(source))) {
+      names.add(match[1]);
+    }
+
+    return names;
+  }
+
+  function unknownTagsOf(prefix) {
+    const found = [];
+
+    ['recipient', 'sender', 'subject', 'additional-headers', 'body', 'attachments'].forEach(function (name) {
+      const id = prefix + '-' + name;
+      const field = document.getElementById(id);
+      if (!field) {
+        return;
+      }
+      const label = document.querySelector('label[for="' + id + '"]');
+      const text = field.value.replace(/<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/gi, '');
+      const re = /\[\s*([a-zA-Z_][0-9a-zA-Z:._-]*)(?:\s+(?:"[^"]*"|'[^']*'))*\s*\]/g;
+      let match;
+
+      while ((match = re.exec(text))) {
+        const item = '[' + match[1] + ']' + (label ? ' (' + label.textContent.trim() + ')' : '');
+        if (!isKnownMailTag(match[1]) && found.indexOf(item) === -1) {
+          found.push(item);
+        }
+      }
+    });
+
+    return found;
+  }
+
+  function checkMails() {
+    const names = collectKnownTags();
+    const changed = names.size !== knownTags.size || Array.from(names).some(function (name) {
+      return !knownTags.has(name);
+    });
+    knownTags = names;
+
+    if (changed) {
+      editors.forEach(function (editor) {
+        if (editor.kind === 'mail') {
+          editor.cm.setOption('mode', editor.cm.getOption('mode')); // Highlight again.
+        }
+      });
+    }
+
+    let warning = false;
+
+    ['wpcf7-mail', 'wpcf7-mail-2'].forEach(function (prefix) {
+      const recipient = document.getElementById(prefix + '-recipient');
+      const table = recipient && recipient.closest('table');
+      if (!table) {
+        return;
+      }
+
+      let notice = document.getElementById(prefix + '-cf7c-check');
+      if (!notice) {
+        notice = document.createElement('p');
+        notice.id = prefix + '-cf7c-check';
+        notice.className = 'cf7c-mail-check';
+        notice.setAttribute('role', 'status');
+        table.parentNode.insertBefore(notice, table);
+      }
+
+      const active = document.getElementById(prefix + '-active');
+      const unknown = !active || active.checked ? unknownTagsOf(prefix) : [];
+      const text = unknown.length ? i18n.unknownTags.replace('%s', unknown.join(', ')) : '';
+      if (notice.textContent !== text) {
+        notice.textContent = text;
+      }
+      warning = warning || unknown.length > 0;
+    });
+
+    const tab = document.getElementById('mail-panel-tab');
+    const mark = tab && tab.querySelector('.cf7c-tab-warning');
+    if (tab && warning && !mark) {
+      const badge = document.createElement('span');
+      badge.className = 'cf7c-tab-warning';
+      badge.innerHTML = '<span aria-hidden="true">!</span><span class="screen-reader-text"></span>';
+      badge.lastChild.textContent = ' ' + i18n.mailWarning;
+      (tab.querySelector('a') || tab).appendChild(badge);
+    } else if (mark && !warning) {
+      mark.remove();
+    }
+  }
+
+  function initMailCheck() {
+    if (!document.getElementById('wpcf7-form') || !document.getElementById('wpcf7-mail-recipient')) {
+      return;
+    }
+
+    let timer = 0;
+    const later = function () {
+      clearTimeout(timer);
+      timer = setTimeout(checkMails, 300);
+    };
+
+    ['form-panel', 'mail-panel'].forEach(function (id) {
+      const panel = document.getElementById(id);
+      if (panel) {
+        panel.addEventListener('input', later);
+        panel.addEventListener('change', later);
+      }
+    });
+    editors.forEach(function (editor) {
+      if (editor.kind !== 'css') {
+        editor.cm.on('change', later);
+      }
+    });
+
+    checkMails();
   }
 
   // Inserts a mail-tag and places the cursor after the closing bracket.
@@ -246,7 +410,9 @@
 
     const hint = document.createElement('span');
     hint.className = 'cf7c-toolbar-hint';
+    hint.id = editor.textarea.id + '-cf7c-hint';
     hint.textContent = hintText || '';
+    editor.cm.getInputField().setAttribute('aria-describedby', hint.id);
 
     const fullscreen = button('cf7c-fullscreen', 'dashicons-editor-expand', i18n.fullscreen, false);
     fullscreen.addEventListener('click', function () {
@@ -259,6 +425,9 @@
     });
 
     toolbar.appendChild(hint);
+    if (editor.kind === 'form') {
+      toolbar.appendChild(previewButton());
+    }
     toolbar.appendChild(fullscreen);
     toolbar.appendChild(theme);
 
@@ -283,7 +452,67 @@
     }).observe(cm.getWrapperElement());
   }
 
-  function createEditor(textarea, kind, options) {
+  // Keeps the height chosen by dragging the corner. Saved in this browser: it depends on the screen.
+  function rememberHeight(editor) {
+    const cm = editor.cm;
+    const wrapper = cm.getWrapperElement();
+    const key = 'cf7c-height-' + editor.textarea.id;
+    let height = '';
+
+    try {
+      const saved = parseInt(window.localStorage.getItem(key), 10);
+      if (saved >= 100 && saved <= 5000) {
+        height = saved + 'px';
+        wrapper.style.height = height;
+      }
+    } catch (e) {
+      return; // The storage is switched off.
+    }
+
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    new ResizeObserver(function () {
+      // The inline height in pixels is set only by dragging (fullscreen sets "auto").
+      const current = wrapper.style.height;
+      if (current === height || !/px$/.test(current) || isFullscreen(cm)) {
+        return;
+      }
+      height = current;
+      cm.refresh();
+      try {
+        window.localStorage.setItem(key, String(Math.round(parseFloat(current))));
+      } catch (e) {
+        // Not saved: the height works until the page is reloaded.
+      }
+    }).observe(wrapper);
+  }
+
+  // Name of the editor for screen readers: CodeMirror hides the labelled textarea.
+  function setLabel(cm, label) {
+    const input = cm.getInputField();
+    input.setAttribute('role', 'textbox');
+    input.setAttribute('aria-multiline', 'true');
+    input.setAttribute('aria-label', label);
+  }
+
+  // Moves the focus to the next / previous focusable element outside the editor.
+  function focusOutside(cm, forward) {
+    const wrapper = cm.getWrapperElement();
+    const side = forward ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+    const items = Array.from(
+      document.querySelectorAll('a[href], button, input, select, textarea, [tabindex], [contenteditable="true"]')
+    ).filter(function (el) {
+      return !el.disabled && el.tabIndex >= 0 && el.getClientRects().length > 0 &&
+        !wrapper.contains(el) && (wrapper.compareDocumentPosition(el) & side);
+    });
+    const target = forward ? items[0] : items[items.length - 1];
+    if (target) {
+      target.focus();
+    }
+  }
+
+  function createEditor(textarea, kind, label, options) {
     if (!textarea || !canEdit) {
       return null;
     }
@@ -294,6 +523,15 @@
     }
 
     const settings = $.extend(true, {}, base);
+
+    // Tab indents the code; Esc, then Tab (Shift+Tab) leaves the editor.
+    settings.onTabNext = function (cm) {
+      focusOutside(cm, true);
+    };
+    settings.onTabPrevious = function (cm) {
+      focusOutside(cm, false);
+    };
+
     const extraKeys = {
       'Ctrl-Space': 'autocomplete',
       'Ctrl-/': 'toggleComment',
@@ -374,6 +612,8 @@
       });
     }
 
+    setLabel(cm, label);
+    rememberHeight(editor);
     refreshWhenVisible(cm);
     editors.push(editor);
 
@@ -386,7 +626,7 @@
 
   function initFormEditor() {
     const textarea = document.getElementById('wpcf7-form');
-    formEditor = createEditor(textarea, 'form');
+    formEditor = createEditor(textarea, 'form', i18n.formLabel);
     if (!formEditor) {
       return;
     }
@@ -394,6 +634,19 @@
     formEditor.cm.setOption('mode', 'cf7-form');
     formEditor.cm.getWrapperElement().classList.add('cf7c-form-editor');
     addToolbar(formEditor, i18n.hint);
+
+    const insertTag = function (tag) {
+      const cm = formEditor.cm;
+      const index = cm.indexFromPos(cm.getCursor('to'));
+      // Same as CF7: a tag inserted at the very beginning is followed by an empty line.
+      const text = index === 0 ? tag + '\n\n' : tag;
+      cm.replaceRange(text, cm.posFromIndex(index));
+      cm.focus();
+      cm.setCursor(cm.posFromIndex(index + text.length));
+
+      textarea.value = cm.getValue();
+      formEditor.notifyChange();
+    };
 
     // Insert tags from the tag generator into CodeMirror (capture phase: before CF7's own handler).
     document.addEventListener('click', function (e) {
@@ -412,14 +665,7 @@
       e.preventDefault();
       e.stopPropagation();
 
-      const cm = formEditor.cm;
-      const cursor = cm.getCursor();
-      cm.replaceRange(tagValue, cursor);
-      cm.focus();
-      cm.setCursor({ line: cursor.line, ch: cursor.ch + tagValue.length });
-
-      textarea.value = cm.getValue();
-      formEditor.notifyChange();
+      insertTag(tagValue);
 
       // Close without a value, so CF7 doesn't insert the tag into the textarea again.
       dialog.close('');
@@ -442,12 +688,7 @@
       }
       const originalInsert = wpcf7.taggen.insert;
       wpcf7.taggen.insert = function (tag) {
-        const cm = formEditor.cm;
-        const cursor = cm.getCursor();
-        cm.replaceRange(tag, cursor);
-        cm.focus();
-        textarea.value = cm.getValue();
-        formEditor.notifyChange();
+        insertTag(tag);
         return undefined;
       };
       wpcf7.taggen.cf7Coder = originalInsert;
@@ -460,10 +701,10 @@
    * Mail bodies and custom CSS
    * ------------------------------------------------------------------------- */
 
-  function initMailEditor(prefix) {
+  function initMailEditor(prefix, label) {
     const textarea = document.getElementById(prefix + '-body');
     const useHtml = document.getElementById(prefix + '-use-html');
-    const editor = createEditor(textarea, 'mail', { lint: false, gutters: ['CodeMirror-linenumbers'] });
+    const editor = createEditor(textarea, 'mail', label, { lint: false, gutters: ['CodeMirror-linenumbers'] });
     if (!editor) {
       return;
     }
@@ -481,20 +722,176 @@
   }
 
   function initCssEditor() {
-    const editor = createEditor(document.getElementById('wpcf7-custom-css'), 'css');
+    const editor = createEditor(document.getElementById('wpcf7-custom-css'), 'css', i18n.cssLabel);
     if (editor) {
       editor.cm.getWrapperElement().classList.add('cf7c-css-editor');
-      addToolbar(editor, '');
+      addToolbar(editor, i18n.cssHint);
     }
   }
 
   /* ---------------------------------------------------------------------------
-   * Extras panel UI
+   * Dialogs: preview of the form, changes of a version
+   * ------------------------------------------------------------------------- */
+
+  function openDialog(title, className) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'cf7c-dialog ' + className;
+    dialog.setAttribute('aria-labelledby', 'cf7c-dialog-title');
+    dialog.innerHTML = '<div class="cf7c-dialog-header"><h2 id="cf7c-dialog-title"></h2>' +
+      '<div class="cf7c-dialog-actions"></div><button type="button" class="button cf7c-dialog-close"></button></div>' +
+      '<div class="cf7c-dialog-body"><p class="cf7c-dialog-loading" role="status"></p></div>';
+    dialog.querySelector('h2').textContent = title;
+    dialog.querySelector('.cf7c-dialog-loading').textContent = i18n.loading;
+
+    const close = dialog.querySelector('.cf7c-dialog-close');
+    close.textContent = i18n.close;
+    close.addEventListener('click', function () {
+      dialog.close();
+    });
+    // A click outside the window: the dialog element itself is the target.
+    dialog.addEventListener('click', function (e) {
+      if (e.target === dialog) {
+        dialog.close();
+      }
+    });
+    dialog.addEventListener('close', function () {
+      dialog.remove();
+    });
+
+    document.body.appendChild(dialog);
+    dialog.showModal();
+
+    return {
+      actions: dialog.querySelector('.cf7c-dialog-actions'),
+      body: dialog.querySelector('.cf7c-dialog-body'),
+    };
+  }
+
+  function previewButton() {
+    const btn = button('cf7c-preview', 'dashicons-visibility', i18n.preview, false);
+    btn.removeAttribute('aria-pressed');
+    btn.addEventListener('click', openPreview);
+    return btn;
+  }
+
+  // Sends the unsaved form to a front-end page inside the dialog.
+  function openPreview() {
+    const title = ($('#title').val() || '').trim() || i18n.untitled;
+    const dialog = openDialog(i18n.previewTitle.replace('%s', title), 'cf7c-dialog-preview');
+
+    const frame = document.createElement('iframe');
+    frame.name = 'cf7c-preview-frame';
+    frame.title = i18n.preview;
+    dialog.body.appendChild(frame);
+
+    const sizes = [button('cf7c-size-desktop', 'dashicons-desktop', i18n.desktop, true),
+      button('cf7c-size-phone', 'dashicons-smartphone', i18n.phone, false)];
+    sizes.forEach(function (btn, index) {
+      btn.addEventListener('click', function () {
+        dialog.body.classList.toggle('is-phone', index === 1);
+        sizes.forEach(function (item) {
+          item.setAttribute('aria-pressed', item === btn ? 'true' : 'false');
+        });
+      });
+      dialog.actions.appendChild(btn);
+    });
+
+    const noAutop = document.getElementById('wpcf7-remove-auto-tags');
+    const data = {
+      'cf7c-nonce': cfg.preview.nonce,
+      'cf7c-post': cfg.preview.post,
+      'cf7c-form': $('#wpcf7-form').val() || '',
+      'cf7c-css': $('#wpcf7-custom-css').val() || '',
+      'cf7c-no-autop': noAutop && noAutop.checked ? '1' : '',
+    };
+    const form = document.createElement('form');
+    form.method = 'post';
+    form.action = cfg.preview.url;
+    form.target = frame.name;
+    form.hidden = true;
+    Object.keys(data).forEach(function (name) {
+      const field = document.createElement('textarea');
+      field.name = name;
+      field.value = data[name];
+      form.appendChild(field);
+    });
+    document.body.appendChild(form);
+
+    // The first "load" can come from the empty page of the new iframe.
+    frame.addEventListener('load', function () {
+      const loading = dialog.body.querySelector('.cf7c-dialog-loading');
+      let blank = false;
+      try {
+        blank = frame.contentWindow.location.href === 'about:blank';
+      } catch (e) {
+        blank = false;
+      }
+      if (loading && !blank) {
+        loading.remove();
+      }
+    });
+    form.submit();
+    form.remove();
+  }
+
+  // Without the code editor (it is off in the user profile) the button stands above the textarea.
+  function initPreviewOnly() {
+    const textarea = document.getElementById('wpcf7-form');
+    if (!textarea || !cfg.preview) {
+      return;
+    }
+    const toolbar = document.createElement('div');
+    toolbar.className = 'cf7c-toolbar';
+    toolbar.appendChild(previewButton());
+    textarea.parentNode.insertBefore(toolbar, textarea);
+  }
+
+  function initHistory() {
+    document.querySelectorAll('.cf7c-compare').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const dialog = openDialog(i18n.compareTitle.replace('%s', btn.dataset.date), 'cf7c-dialog-compare');
+        const restore = btn.parentNode.querySelector('.cf7c-restore');
+        if (restore) {
+          const link = restore.cloneNode(true);
+          link.addEventListener('click', confirmRestore);
+          dialog.actions.appendChild(link);
+        }
+
+        $.post(cfg.ajaxUrl, {
+          action: cfg.history.action,
+          nonce: cfg.history.nonce,
+          post: cfg.preview.post,
+          version: btn.dataset.version,
+        }).done(function (response) {
+          if (response && response.success) {
+            dialog.body.innerHTML = response.data;
+          } else {
+            dialog.body.textContent = i18n.compareError;
+          }
+        }).fail(function () {
+          dialog.body.textContent = i18n.compareError;
+        });
+      });
+    });
+
+    document.querySelectorAll('.cf7c-restore').forEach(function (link) {
+      link.addEventListener('click', confirmRestore);
+    });
+  }
+
+  function confirmRestore(e) {
+    if (!window.confirm(i18n.restoreConfirm)) {
+      e.preventDefault();
+    }
+  }
+
+  /* ---------------------------------------------------------------------------
+   * Extras panel and settings page UI
    * ------------------------------------------------------------------------- */
 
   function initPanelUi() {
     // Sub-options (CF7 does the same for [data-toggle]; kept for older CF7 versions).
-    document.querySelectorAll('.cf7c-panel [data-toggle]').forEach(function (checkbox) {
+    document.querySelectorAll('.cf7c-card [data-toggle]').forEach(function (checkbox) {
       checkbox.addEventListener('change', function () {
         const target = document.getElementById(checkbox.dataset.toggle);
         if (target) {
@@ -503,15 +900,25 @@
       });
     });
 
+    // The schedule must end after it starts.
+    const start = document.getElementById('wpcf7-schedule-start');
+    const end = document.getElementById('wpcf7-schedule-end');
+    if (start && end) {
+      const checkSchedule = function () {
+        const wrong = start.value && end.value && end.value <= start.value;
+        end.setCustomValidity(wrong ? i18n.scheduleError : '');
+      };
+      start.addEventListener('input', checkSchedule);
+      end.addEventListener('input', checkSchedule);
+      checkSchedule();
+    }
+
     // The CF7 editor form has no "novalidate": an invalid field in the hidden Extras tab
     // (or in collapsed sub-options) would block saving without any visible message.
     // Show it, so the browser can focus the field and display the error.
     document.addEventListener('invalid', function (e) {
       const panel = document.getElementById(cfg.panelId);
-      if (!panel || !panel.contains(e.target)) {
-        return;
-      }
-      if (panel.hidden) {
+      if (panel && panel.contains(e.target) && panel.hidden) {
         const tab = document.getElementById(cfg.panelId + '-tab');
         if (tab) {
           tab.click();
@@ -541,15 +948,18 @@
 
   $(function () {
     initPanelUi();
+    initHistory();
 
-    if (!canEdit) {
-      return;
+    if (canEdit) {
+      defineModes();
+      initFormEditor();
+      initMailEditor('wpcf7-mail', i18n.mailLabel);
+      initMailEditor('wpcf7-mail-2', i18n.mail2Label);
+      initCssEditor();
+    } else {
+      initPreviewOnly();
     }
 
-    defineModes();
-    initFormEditor();
-    initMailEditor('wpcf7-mail');
-    initMailEditor('wpcf7-mail-2');
-    initCssEditor();
+    initMailCheck();
   });
 })(jQuery);

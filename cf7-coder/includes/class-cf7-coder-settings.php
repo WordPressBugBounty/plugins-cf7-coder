@@ -13,13 +13,23 @@ class CF7_Coder_Settings {
 
 	const CLOSED_MESSAGE = 'cf7_coder_closed';
 	const COUNTER_META   = '_cf7_coder_submissions';
+	const BLOCKED_META   = '_cf7_coder_blocked_';
 	const GLOBAL_ASSETS  = 'wpcf7_load_assets_shortcode';
+	const ALL_FORMS      = 'cf7_coder_all_forms';
+
+	/** Form options that can also be switched on for all forms: property => key in the ALL_FORMS option. */
+	const ALL_FORMS_MAP = array(
+		'wpcf7_disable_submit' => 'disable_submit',
+		'wpcf7_honeypot'       => 'honeypot',
+		'wpcf7_time_trap'      => 'time_trap',
+	);
 
 	public static function init() {
 		// Registered before CF7 reads the properties from the database, so the stored values
 		// are loaded, kept on REST API saves and copied on Duplicate.
 		add_filter( 'wpcf7_pre_construct_contact_form_properties', array( __CLASS__, 'register_properties' ) );
 		add_action( 'wpcf7_save_contact_form', array( __CLASS__, 'save' ), 10, 3 );
+		add_action( 'wpcf7_after_save', array( __CLASS__, 'prepare_counter' ) );
 		add_filter( 'wpcf7_messages', array( __CLASS__, 'register_messages' ) );
 	}
 
@@ -79,8 +89,68 @@ class CF7_Coder_Settings {
 		return $value;
 	}
 
+	/**
+	 * The option is on in the form itself.
+	 */
 	public static function is_on( $contact_form, $name ) {
 		return ! empty( self::get( $contact_form, $name ) );
+	}
+
+	/**
+	 * The option works for the form: it is on in the form or for all forms.
+	 */
+	public static function is_active( $contact_form, $name ) {
+		return self::is_on_for_all( $name ) || self::is_on( $contact_form, $name );
+	}
+
+	/**
+	 * Options of all forms (Contact → HTML Editor).
+	 */
+	public static function all_forms() {
+		$defaults = array(
+			'disable_submit'    => '',
+			'honeypot'          => '',
+			'time_trap'         => '',
+			'time_trap_seconds' => 3,
+		);
+		$saved    = get_option( self::ALL_FORMS );
+
+		return is_array( $saved ) ? array_merge( $defaults, array_intersect_key( $saved, $defaults ) ) : $defaults;
+	}
+
+	public static function sanitize_all_forms( $value ) {
+		$value   = is_array( $value ) ? $value : array();
+		$seconds = isset( $value['time_trap_seconds'] ) && is_numeric( $value['time_trap_seconds'] ) ? (int) $value['time_trap_seconds'] : 3;
+
+		return array(
+			'disable_submit'    => empty( $value['disable_submit'] ) ? '' : '1',
+			'honeypot'          => empty( $value['honeypot'] ) ? '' : '1',
+			'time_trap'         => empty( $value['time_trap'] ) ? '' : '1',
+			'time_trap_seconds' => min( 60, max( 1, $seconds ) ),
+		);
+	}
+
+	public static function is_on_for_all( $name ) {
+		if ( ! isset( self::ALL_FORMS_MAP[ $name ] ) ) {
+			return false;
+		}
+
+		$all = self::all_forms();
+
+		return ! empty( $all[ self::ALL_FORMS_MAP[ $name ] ] );
+	}
+
+	/**
+	 * Minimum time of the time check: the common value while the check is on for all forms.
+	 */
+	public static function time_trap_seconds( $contact_form ) {
+		if ( self::is_on_for_all( 'wpcf7_time_trap' ) ) {
+			$all = self::all_forms();
+
+			return (int) $all['time_trap_seconds'];
+		}
+
+		return (int) self::get( $contact_form, 'wpcf7_time_trap_seconds' );
 	}
 
 	/**
@@ -196,16 +266,122 @@ class CF7_Coder_Settings {
 		return (int) get_post_meta( $contact_form->id(), self::COUNTER_META, true );
 	}
 
-	public static function increment_submission_count( $contact_form ) {
-		if ( $contact_form->initial() ) {
-			return;
-		}
+	/**
+	 * Creates the counter before the first submission, so that all submissions change the same row.
+	 */
+	public static function ensure_counter( $contact_form ) {
+		$id = (int) $contact_form->id();
 
-		update_post_meta( $contact_form->id(), self::COUNTER_META, self::submission_count( $contact_form ) + 1 );
+		if ( $id && ! metadata_exists( 'post', $id, self::COUNTER_META ) ) {
+			add_post_meta( $id, self::COUNTER_META, 0, true );
+		}
 	}
 
 	/**
-	 * Returns why the form doesn't accept submissions: 'limit', 'not_started', 'ended' or ''.
+	 * A form with a limit gets its counter when it is saved or shown, long before the submissions.
+	 */
+	public static function prepare_counter( $contact_form ) {
+		if ( (int) self::get( $contact_form, 'wpcf7_limit_count' ) > 0 ) {
+			self::ensure_counter( $contact_form );
+		}
+	}
+
+	/**
+	 * Counts the submission before its mail is sent. With a limit the check and the change are one
+	 * database query: of several submissions sent at the same moment only the allowed number passes.
+	 *
+	 * @return bool False when the limit is already reached.
+	 */
+	public static function reserve_submission( $contact_form ) {
+		$limit = (int) self::get( $contact_form, 'wpcf7_limit_count' );
+
+		self::ensure_counter( $contact_form );
+
+		$changed = self::change_counter( (int) $contact_form->id(), self::COUNTER_META, 1, $limit > 0 ? $limit : null );
+
+		// `false` is a database error: it must not close the form.
+		return ! ( $limit > 0 && 0 === $changed );
+	}
+
+	/**
+	 * Gives the place back: the mail of the counted submission was not sent.
+	 */
+	public static function release_submission( $form_id ) {
+		self::change_counter( (int) $form_id, self::COUNTER_META, -1 );
+	}
+
+	/**
+	 * Changes a counter in one query, so parallel requests don't overwrite each other.
+	 *
+	 * @param int|null $below Change the counter only while it is lower than this number.
+	 * @return int|false Number of changed rows, false on a database error.
+	 */
+	private static function change_counter( $post_id, $key, $step, $below = null ) {
+		global $wpdb;
+
+		$min = $step < 0 ? 0 : -1;
+		$max = null === $below ? PHP_INT_MAX : (int) $below;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- An atomic change is needed; the cache is cleared below.
+		// Parallel requests can create the row twice. The first one is the counter, get_post_meta() reads it too.
+		$row = $wpdb->get_var(
+			$wpdb->prepare( "SELECT MIN( meta_id ) FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s", $post_id, $key )
+		);
+
+		if ( ! $row ) {
+			return false;
+		}
+
+		$changed = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->postmeta} SET meta_value = CAST( meta_value AS SIGNED ) + %d
+				WHERE meta_id = %d AND CAST( meta_value AS SIGNED ) > %d AND CAST( meta_value AS SIGNED ) < %d",
+				$step,
+				$row,
+				$min,
+				$max
+			)
+		);
+		// phpcs:enable
+
+		wp_cache_delete( $post_id, 'post_meta' );
+
+		return $changed;
+	}
+
+	/**
+	 * Counts a submission stopped by the spam protection: 'honeypot' or 'time'.
+	 */
+	public static function count_blocked( $contact_form, $type ) {
+		$id  = (int) $contact_form->id();
+		$key = self::BLOCKED_META . $type;
+
+		if ( ! $id ) {
+			return;
+		}
+
+		if ( ! metadata_exists( 'post', $id, $key ) ) {
+			add_post_meta( $id, $key, 0, true );
+		}
+
+		self::change_counter( $id, $key, 1 );
+		update_post_meta( $id, $key . '_last', time() );
+	}
+
+	/**
+	 * @return array { count: int, last: int timestamp or 0 }
+	 */
+	public static function blocked( $contact_form, $type ) {
+		$id = (int) $contact_form->id();
+
+		return array(
+			'count' => $id ? (int) get_post_meta( $id, self::BLOCKED_META . $type, true ) : 0,
+			'last'  => $id ? (int) get_post_meta( $id, self::BLOCKED_META . $type . '_last', true ) : 0,
+		);
+	}
+
+	/**
+	 * Returns why the form doesn't accept submissions: 'limit', 'schedule', 'not_started', 'ended' or ''.
 	 */
 	public static function closed_reason( $contact_form ) {
 		$limit = (int) self::get( $contact_form, 'wpcf7_limit_count' );
@@ -217,6 +393,10 @@ class CF7_Coder_Settings {
 		$now   = new DateTimeImmutable( 'now', wp_timezone() );
 		$start = self::to_datetime( self::get( $contact_form, 'wpcf7_schedule_start' ) );
 		$end   = self::to_datetime( self::get( $contact_form, 'wpcf7_schedule_end' ) );
+
+		if ( $start && $end && $end <= $start ) {
+			return 'schedule';
+		}
 
 		if ( $start && $now < $start ) {
 			return 'not_started';
@@ -247,6 +427,8 @@ class CF7_Coder_Settings {
 					__( 'Closed: the limit of %d submissions is reached.', 'cf7-coder' ),
 					(int) self::get( $contact_form, 'wpcf7_limit_count' )
 				);
+			case 'schedule':
+				return __( 'Closed: the schedule ends before it starts, so the form never opens.', 'cf7-coder' );
 			case 'not_started':
 				return sprintf(
 					/* translators: %s: date and time */

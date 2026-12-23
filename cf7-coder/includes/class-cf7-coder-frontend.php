@@ -13,6 +13,9 @@ class CF7_Coder_Frontend {
 
 	private static $printed_css = array();
 
+	/** A form was rendered on this page, so its CF7 assets must stay enqueued. */
+	private static $form_rendered = false;
+
 	public static function init() {
 		// Registered on init: block themes render the content (and the form) before wp_head.
 		add_action( 'init', array( __CLASS__, 'register_assets' ) );
@@ -44,7 +47,9 @@ class CF7_Coder_Frontend {
 		wp_add_inline_script(
 			'cf7-coder-frontend',
 			'var cf7CoderFront = ' . wp_json_encode( array(
-				'sending' => __( 'Sending...', 'cf7-coder' ),
+				'sending'    => __( 'Sending...', 'cf7-coder' ),
+				'tabBlocked' => __( 'Your browser blocked the new tab.', 'cf7-coder' ),
+				'openPage'   => __( 'Open the page', 'cf7-coder' ),
 			) ) . ';',
 			'before'
 		);
@@ -102,9 +107,14 @@ class CF7_Coder_Frontend {
 		);
 
 		foreach ( $flags as $key => $property ) {
-			if ( CF7_Coder_Settings::is_on( $form, $property ) ) {
+			if ( CF7_Coder_Settings::is_active( $form, $property ) ) {
 				$config[ $key ] = true;
 			}
+		}
+
+		if ( ! empty( $config['disableSubmit'] ) ) {
+			// Shown when the request itself fails (no connection, server error).
+			$config['errorMessage'] = $form->message( 'mail_sent_ng' );
 		}
 
 		if ( CF7_Coder_Settings::is_on( $form, 'wpcf7_ga_event' ) ) {
@@ -118,7 +128,11 @@ class CF7_Coder_Frontend {
 			);
 		}
 
-		if ( CF7_Coder_Settings::is_on( $form, 'wpcf7_auto_hide_message' ) ) {
+		// With the form hidden the message is the only thing left, so it stays visible.
+		if (
+			CF7_Coder_Settings::is_on( $form, 'wpcf7_auto_hide_message' ) &&
+			! CF7_Coder_Settings::is_on( $form, 'wpcf7_hide_form' )
+		) {
 			$config['autoHide'] = (int) CF7_Coder_Settings::get( $form, 'wpcf7_auto_hide_timeout' );
 		}
 
@@ -145,7 +159,7 @@ class CF7_Coder_Frontend {
 	public static function hidden_fields( $fields ) {
 		$form = self::current_form();
 
-		if ( $form && CF7_Coder_Settings::is_on( $form, 'wpcf7_time_trap' ) ) {
+		if ( $form && CF7_Coder_Settings::is_active( $form, 'wpcf7_time_trap' ) ) {
 			$fields[ CF7_Coder_Submission::ELAPSED_FIELD ] = '';
 		}
 
@@ -155,7 +169,7 @@ class CF7_Coder_Frontend {
 	public static function honeypot_field( $html ) {
 		$form = self::current_form();
 
-		if ( ! $form || ! CF7_Coder_Settings::is_on( $form, 'wpcf7_honeypot' ) ) {
+		if ( ! $form || ! CF7_Coder_Settings::is_active( $form, 'wpcf7_honeypot' ) ) {
 			return $html;
 		}
 
@@ -257,6 +271,8 @@ class CF7_Coder_Frontend {
 		$closed = CF7_Coder_Settings::closed_reason( $form );
 
 		if ( '' === $closed ) {
+			CF7_Coder_Settings::prepare_counter( $form );
+
 			return $return;
 		}
 
@@ -307,7 +323,7 @@ class CF7_Coder_Frontend {
 	 * Printed in <head> when the page head is not output yet (block themes), otherwise
 	 * right before the form to avoid a flash of unstyled content.
 	 */
-	private static function custom_css( WPCF7_ContactForm $form ) {
+	public static function custom_css( WPCF7_ContactForm $form ) {
 		$id  = (int) $form->id();
 		$css = (string) CF7_Coder_Settings::get( $form, 'wpcf7_custom_css' );
 
@@ -332,6 +348,8 @@ class CF7_Coder_Frontend {
 
 	// Enqueue CF7 assets when the shortcode is found.
 	public static function enqueue_cf7_assets() {
+		self::$form_rendered = true;
+
 		if ( function_exists( 'wpcf7_enqueue_scripts' ) ) {
 			wpcf7_enqueue_scripts();
 		}
@@ -348,6 +366,11 @@ class CF7_Coder_Frontend {
 
 	// Dequeue CF7 scripts and styles on pages without a form.
 	public static function dequeue_cf7_assets() {
+		// Block themes render the content before wp_enqueue_scripts: the form is already on the page.
+		if ( self::$form_rendered ) {
+			return;
+		}
+
 		wp_dequeue_script( 'contact-form-7' );
 		wp_dequeue_style( 'contact-form-7' );
 		wp_dequeue_style( 'contact-form-7-rtl' );

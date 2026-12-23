@@ -1,0 +1,21 @@
+/* CF7 HTML Editor – front end */
+
+/* Honeypot field: hidden from people, visible to bots. */
+.cf7c-hp {
+	position: absolute !important;
+	left: -10000px !important;
+	top: auto !important;
+	width: 1px !important;
+	height: 1px !important;
+	overflow: hidden !important;
+}
+
+/* Notices shown only to users who can edit the form. */
+.cf7c-admin-notice {
+	margin: 0 0 1em;
+	padding: 0.5em 0.75em;
+	border-left: 4px solid #dba617;
+	background: #fcf9e8;
+	color: #1d2327;
+	font-size: 0.9em;
+}

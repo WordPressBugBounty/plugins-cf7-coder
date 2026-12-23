@@ -3,20 +3,43 @@
 .cf7c-form-editor,
 .cf7c-mail-editor,
 .cf7c-css-editor {
+	box-sizing: border-box;
+	border: 1px solid #8c8f94;
 	box-shadow: 0 0 0 transparent;
 	resize: vertical;
 }
 
+/* The height can be changed by dragging the corner, script.js remembers it. */
 .cf7c-form-editor {
-	min-height: 800px;
+	height: 800px;
+	min-height: 200px;
 }
 
 .cf7c-mail-editor {
-	min-height: 360px;
+	height: 360px;
+	min-height: 150px;
 }
 
 .cf7c-css-editor {
-	min-height: 240px;
+	height: 300px;
+	min-height: 150px;
+}
+
+/* Same width as the CF7 fields in the Mail tab (.large-text). */
+.form-table .cf7c-toolbar,
+.cf7c-mail-editor {
+	box-sizing: border-box;
+	width: 99%;
+}
+
+/* An example, not a value. */
+.CodeMirror pre.CodeMirror-placeholder {
+	color: #646970;
+	font-style: italic;
+}
+
+.cm-s-material pre.CodeMirror-placeholder {
+	color: #a7b6bd;
 }
 
 .cf7c-toolbar {
@@ -50,8 +73,10 @@
 .CodeMirror.CodeMirror-fullscreen {
 	top: 44px;
 	z-index: 100000;
+	width: auto;
 	min-height: 0;
 	margin: 0;
+	border: 0;
 	resize: none;
 }
 
@@ -66,13 +91,52 @@
 	padding: 0 12px;
 	background: #1d2327;
 	box-sizing: border-box;
+	width: auto;
 }
 
 .cf7c-toolbar.is-fullscreen .cf7c-toolbar-hint {
 	color: #c3c4c7;
 }
 
-.CodeMirror-hints {
+.wp-core-ui .cf7c-toolbar.is-fullscreen .button {
+	background: transparent;
+	border-color: #a7aaad;
+	color: #f0f0f1;
+}
+
+.wp-core-ui .cf7c-toolbar.is-fullscreen .button:hover,
+.wp-core-ui .cf7c-toolbar.is-fullscreen .button:focus {
+	background: #2c3338;
+	border-color: #fff;
+	color: #fff;
+}
+
+.wp-core-ui .cf7c-toolbar.is-fullscreen .button[aria-pressed="true"] {
+	background: #f0f0f1;
+	border-color: #f0f0f1;
+	color: #1d2327;
+}
+
+@media screen and (max-width: 782px) {
+	.form-table .cf7c-toolbar,
+	.cf7c-mail-editor {
+		width: 100%;
+	}
+
+	.cf7c-toolbar {
+		flex-wrap: wrap;
+	}
+
+	.cf7c-toolbar-hint {
+		flex-basis: 100%;
+	}
+
+	.cf7c-toolbar.is-fullscreen .cf7c-toolbar-hint {
+		display: none;
+	}
+}
+
+body .CodeMirror-hints {
 	z-index: 100002;
 }
 
@@ -103,10 +167,23 @@
 	border-radius: 2px;
 }
 
+/* A tag that the form doesn't have. */
+.CodeMirror .cm-cf7-mailtag-unknown {
+	color: #b32d2e;
+	font-weight: 600;
+	text-decoration: underline wavy #d63638;
+	text-underline-offset: 3px;
+}
+
 .cm-s-material .cm-cf7-bracket,
 .cm-s-material .cm-cf7-type,
 .cm-s-material .cm-cf7-mailtag {
 	color: #ff79c6;
+}
+
+.cm-s-material .cm-cf7-mailtag-unknown {
+	color: #ff8a80;
+	text-decoration-color: #ff8a80;
 }
 
 .cm-s-material .cm-cf7-mailtag {
@@ -125,33 +202,469 @@
 	color: #c3e88d;
 }
 
-/* ---------- Extras panel ---------- */
+/* ---------- Mail check ---------- */
 
-.cf7c-panel h3 {
-	margin: 2em 0 0;
-	padding-bottom: 6px;
+.cf7c-mail-check {
+	max-width: 960px;
+	margin: 16px 0 0;
+	padding: 8px 12px;
+	border-left: 4px solid #d63638;
+	background: #fcf0f1;
+	color: #1d2327;
+}
+
+.cf7c-mail-check:empty {
+	display: none;
+}
+
+.cf7c-tab-warning > [aria-hidden] {
+	display: inline-block;
+	width: 16px;
+	height: 16px;
+	margin-left: 6px;
+	border-radius: 50%;
+	background: #d63638;
+	color: #fff;
+	font-size: 11px;
+	font-weight: 700;
+	line-height: 16px;
+	text-align: center;
+}
+
+/* Contact Form 7 has already marked the tab: one mark is enough. */
+[role="tab"]:has(.icon-in-circle) .cf7c-tab-warning > [aria-hidden] {
+	display: none;
+}
+
+/* ---------- Dialogs: preview, changes ---------- */
+
+.cf7c-dialog {
+	box-sizing: border-box;
+	width: min(1100px, 94vw);
+	max-width: none;
+	max-height: none;
+	padding: 0;
+	border: 0;
+	border-radius: 4px;
+	background: #fff;
+	color: #1d2327;
+	box-shadow: 0 5px 30px rgba(0, 0, 0, 0.4);
+}
+
+.cf7c-dialog[open] {
+	display: flex;
+	flex-direction: column;
+	max-height: 90vh;
+}
+
+.cf7c-dialog::backdrop {
+	background: rgba(0, 0, 0, 0.6);
+}
+
+.cf7c-dialog-header {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+	padding: 12px 16px;
 	border-bottom: 1px solid #dcdcde;
 }
 
-.cf7c-panel .form-table th {
+.cf7c-dialog-header h2 {
+	flex: 1 1 200px;
+	margin: 0;
+	font-size: 14px;
+	line-height: 20px;
+	overflow-wrap: anywhere;
+}
+
+.cf7c-dialog-actions {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+}
+
+.wp-core-ui .cf7c-dialog-header .button {
+	display: inline-flex;
+	gap: 6px;
+	align-items: center;
+	min-height: 32px;
+	padding: 0 12px;
+	font-size: 13px;
+	line-height: 30px;
+}
+
+.wp-core-ui .cf7c-dialog-header .button .dashicons {
+	font-size: 16px;
+	width: 16px;
+	height: 16px;
+}
+
+.cf7c-dialog-actions .button[aria-pressed="true"] {
+	background: #f0f0f1;
+	border-color: #2271b1;
+	color: #2271b1;
+}
+
+.cf7c-dialog-body {
+	overflow: auto;
+	padding: 16px;
+}
+
+.cf7c-dialog-body h3 {
+	margin: 24px 0 8px;
+	font-size: 14px;
+}
+
+.cf7c-dialog-body h3:first-child {
+	margin-top: 0;
+}
+
+.cf7c-dialog-body table.diff td,
+.cf7c-dialog-body table.diff th {
+	overflow-wrap: anywhere;
+}
+
+.cf7c-dialog-loading {
+	margin: 0;
+}
+
+.cf7c-dialog-preview[open] {
+	height: 90vh;
+}
+
+.cf7c-dialog-preview .cf7c-dialog-body {
+	position: relative;
+	flex: 1;
+	padding: 0;
+	overflow: hidden;
+	background: #f0f0f1;
+	text-align: center;
+}
+
+.cf7c-dialog-preview .cf7c-dialog-loading {
+	position: absolute;
+	inset: 24px 0 auto;
+}
+
+.cf7c-dialog-preview iframe {
+	display: block;
+	width: 100%;
+	height: 100%;
+	margin: 0 auto;
+	border: 0;
+	background: #fff;
+}
+
+.cf7c-dialog-preview .is-phone iframe {
+	width: 390px;
+	max-width: 100%;
+	border: solid #dcdcde;
+	border-width: 0 1px;
+	box-sizing: border-box;
+}
+
+/* ---------- History tab ---------- */
+
+.cf7c-versions {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.cf7c-versions th,
+.cf7c-versions td {
+	padding: 12px 20px;
+	text-align: left;
+	vertical-align: middle;
+	line-height: 20px;
+}
+
+.cf7c-versions th {
+	font-weight: 600;
+}
+
+.cf7c-versions tbody tr > * {
+	border-top: 1px solid #f0f0f1;
+}
+
+.cf7c-version-author {
+	display: block;
+	color: #646970;
+}
+
+.cf7c-versions .cf7c-version-actions {
+	text-align: right;
+	white-space: nowrap;
+}
+
+.cf7c-versions .button + .button {
+	margin-left: 4px;
+}
+
+/* ---------- List of forms ---------- */
+
+.fixed .column-cf7c-status {
+	width: 26%;
+}
+
+.cf7c-state {
+	display: block;
+	position: relative;
+	padding-left: 16px;
+}
+
+.cf7c-state::before {
+	content: "";
+	position: absolute;
+	top: 0.4em;
+	left: 0;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #00a32a;
+}
+
+.cf7c-state.is-test::before {
+	background: #dba617;
+}
+
+.cf7c-state.is-closed::before {
+	background: #d63638;
+}
+
+.cf7c-state-note {
+	display: block;
+	padding-left: 16px;
+	color: #646970;
+}
+
+/* ---------- Extras panel and settings page ---------- */
+
+.cf7c-panel,
+.cf7c-settings {
+	--cf7c-check: 16px;
+	max-width: 960px;
+}
+
+.cf7c-settings {
+	max-width: 800px;
+}
+
+.cf7c-card {
+	margin: 20px 0 0;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+	background: #fff;
+}
+
+.cf7c-card h2,
+.cf7c-card h3 {
+	margin: 0;
+	padding: 12px 20px;
+	border-bottom: 1px solid #dcdcde;
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 20px;
+}
+
+.cf7c-card .form-table {
+	margin: 0;
+}
+
+.cf7c-card .form-table th,
+.cf7c-card .form-table td {
+	padding: 16px 20px;
+	font-size: 13px;
+	line-height: 20px;
+}
+
+.cf7c-card .form-table th {
+	width: 180px;
+	padding-right: 0;
+	box-sizing: border-box;
+}
+
+/* The ID is needed to override the 100px column of CF7. */
+#contact-form-editor .cf7c-card .form-table th {
 	width: 180px;
 }
 
-.cf7c-panel .form-table td p {
-	margin: 0 0 8px;
+.cf7c-card .form-table tr + tr > * {
+	border-top: 1px solid #f0f0f1;
 }
 
+/* The row starts with a 40px input: center the row title on it. */
+.cf7c-card .form-table .cf7c-row-field th {
+	padding-top: 24px;
+}
+
+.cf7c-card .description {
+	max-width: 600px;
+	margin: 6px 0 0;
+	font-size: 13px;
+	line-height: 20px;
+}
+
+/* Checkbox: the label text and the description share the left edge. */
+.cf7c-card .form-table td .cf7c-check {
+	display: flex;
+	gap: 8px;
+	align-items: flex-start;
+	width: fit-content;
+	margin: 0 !important;
+	line-height: 20px;
+}
+
+.cf7c-check input[type="checkbox"] {
+	flex: none;
+	margin: 2px 0 0;
+}
+
+.cf7c-card .cf7c-check-help {
+	margin: 2px 0 0 calc(var(--cf7c-check) + 8px);
+}
+
+.cf7c-suboptions + .cf7c-blocked {
+	margin-top: 8px;
+}
+
+.cf7c-option + .cf7c-option,
+.cf7c-field + .cf7c-option,
+.description + .cf7c-option {
+	margin-top: 12px;
+}
+
+/* Nested options of an enabled checkbox. */
 .cf7c-suboptions {
-	margin: 8px 0 0 24px;
+	margin: 12px 0 0 calc(var(--cf7c-check) / 2 - 1px);
+	padding-left: calc(var(--cf7c-check) / 2 + 7px);
+	border-left: 2px solid #dcdcde;
 }
 
-.cf7c-panel input[type="datetime-local"] {
-	margin-right: 8px;
+.cf7c-field + .cf7c-field {
+	margin-top: 16px;
+}
+
+.cf7c-card .form-table .cf7c-field > label,
+.cf7c-card .form-table .cf7c-columns label {
+	display: block;
+	margin: 0 0 4px !important;
+}
+
+.cf7c-field .large-text,
+.cf7c-field .regular-text,
+.cf7c-field select {
+	max-width: 600px;
+	margin: 0;
+}
+
+.cf7c-columns {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px 16px;
+}
+
+.cf7c-columns input {
+	margin: 0;
+}
+
+.cf7c-inline {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+
+.cf7c-card .form-table .cf7c-inline > * {
+	margin: 0 !important;
+}
+
+.cf7c-card-body {
+	padding: 16px 20px 20px;
+}
+
+.cf7c-card-body .description {
+	margin-top: 0;
+}
+
+.cf7c-card .cf7c-card-note {
+	margin: 0;
+	padding: 12px 20px;
+	border-top: 1px solid #f0f0f1;
+	color: #646970;
 }
 
 .cf7c-panel-footer {
-	margin-top: 2em;
+	margin: 20px 0 0;
 	color: #646970;
+}
+
+@media screen and (max-width: 782px) {
+	.cf7c-panel,
+	.cf7c-settings {
+		--cf7c-check: 25px;
+	}
+
+	.cf7c-card h2,
+	.cf7c-card h3 {
+		padding: 12px 16px;
+	}
+
+	#contact-form-editor .cf7c-card .form-table th,
+	.cf7c-card .form-table th,
+	.cf7c-card .form-table .cf7c-row-field th {
+		width: auto;
+		padding: 16px 16px 0;
+	}
+
+	.cf7c-card .form-table td {
+		padding: 8px 16px 16px;
+	}
+
+	.cf7c-card .form-table tr + tr > td {
+		border-top: 0;
+	}
+
+	.cf7c-card .form-table td .cf7c-check {
+		line-height: 25px;
+	}
+
+	.cf7c-check input[type="checkbox"] {
+		margin-top: 0;
+	}
+
+	.cf7c-card-body,
+	.cf7c-card .cf7c-card-note {
+		padding: 12px 16px;
+	}
+
+	/* History: each version is a block, the actions are under the text. */
+	.cf7c-versions thead {
+		display: none;
+	}
+
+	.cf7c-versions tbody tr {
+		display: block;
+		padding: 12px 16px;
+	}
+
+	.cf7c-versions tbody tr + tr {
+		border-top: 1px solid #f0f0f1;
+	}
+
+	.cf7c-versions tbody tr > td {
+		display: block;
+		padding: 0;
+		border: 0;
+	}
+
+	.cf7c-versions .cf7c-version-actions {
+		text-align: left;
+	}
+
+	.cf7c-version-actions .button {
+		margin-top: 8px;
+	}
 }
 
 /* ---------- Status box ---------- */
@@ -165,90 +678,4 @@
 
 .cf7c-open-extras {
 	text-align: left;
-}
-
-.has-tooltip {
-	position: relative;
-	cursor: help;
-}
-.has-tooltip.is-pointer {
-	cursor: pointer;
-}
-.has-tooltip::before, .has-tooltip::after {
-	color: #efefef;
-	font-size: 12px;
-	opacity: 0;
-	pointer-events: none;
-	text-align: center;
-}
-.has-tooltip::before {
-	position: absolute;
-	top: 0;
-	left: 50%;
-	background-color: rgba(0, 0, 0, 0.85);
-	border-radius: 2px;
-	color: #ffffff;
-	content: attr(data-tooltip);
-	padding: 10px;
-	text-transform: none;
-	transition: all 0.5s ease;
-	max-width: 200px;
-	width: max-content;
-	transform: translateY(calc(-100% - 7px)) translateX(-50%);
-	word-wrap: break-word;
-	white-space: break-spaces;
-	line-height: 1.5;
-	text-align: left;
-	z-index: 9;
-}
-.has-tooltip::after {
-	position: absolute;
-	top: -7px;
-	left: 50%;
-	border-left: 5px solid transparent;
-	border-right: 5px solid transparent;
-	border-top: 5px solid #14102C;
-	content: " ";
-	font-size: 0;
-	line-height: 0;
-	margin-left: -5px;
-	width: 0;
-	transform: translateX(-50%);
-	z-index: 9;
-}
-.has-tooltip:focus-visible::before, .has-tooltip:focus-visible::after, .has-tooltip:focus::before, .has-tooltip:focus::after, .has-tooltip:hover::before, .has-tooltip:hover::after {
-	opacity: 1;
-	transition: all 0.75s ease;
-}
-.has-tooltip.on-right::before {
-	top: 50%;
-	left: 100%;
-	transform: translateY(-50%) translateX(4px);
-}
-.has-tooltip.on-right::after {
-	top: 50%;
-	left: calc(100% + 2px);
-	rotate: 90deg;
-	transform: translateX(calc(-50% + 2.5px));
-}
-.has-tooltip.on-left::before {
-	top: 50%;
-	left: -2px;
-	transform: translateY(-50%) translateX(-100%);
-}
-.has-tooltip.on-left::after {
-	top: 50%;
-	left: 0;
-	rotate: -90deg;
-	transform: translateX(calc(-50% + 7px));
-}
-.has-tooltip.on-bottom::before {
-	top: unset;
-	bottom: 0;
-	transform: translateY(calc(100% + 7px)) translateX(-50%);
-}
-.has-tooltip.on-bottom::after {
-	top: unset;
-	bottom: -7px;
-	rotate: 180deg;
 }

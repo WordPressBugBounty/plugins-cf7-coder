@@ -11,14 +11,14 @@
 
 .cm-s-material .CodeMirror-gutters {
 	background: #263238;
-	color: #546E7A;
+	color: #90A4AE;
 	border: none;
 }
 
 .cm-s-material .CodeMirror-guttermarker,
 .cm-s-material .CodeMirror-guttermarker-subtle,
-.cm-s-material .CodeMirror-linenumber {
-	color: #546E7A;
+.wrap .cm-s-material.CodeMirror .CodeMirror-linenumber {
+	color: #90A4AE;
 }
 
 .cm-s-material .CodeMirror-cursor {
@@ -97,7 +97,7 @@
 }
 
 .cm-s-material .cm-comment {
-	color: #546E7A;
+	color: #90A4AE;
 }
 
 .cm-s-material .cm-variable {
@@ -105,7 +105,7 @@
 }
 
 .cm-s-material .cm-tag {
-	color: #FF5370;
+	color: #FF7088;
 }
 
 .cm-s-material .cm-meta {

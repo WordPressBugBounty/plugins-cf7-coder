@@ -62,7 +62,7 @@ class wpcf7_Coder_Extension_Activation {
 
 
 	/**
-	 * Process plugin deactivation
+	 * Show the notice while Contact Form 7 is missing
 	 *
 	 * @access      public
 	 * @return      void
@@ -82,16 +82,20 @@ class wpcf7_Coder_Extension_Activation {
 	 * @since       1.0.0
 	 */
 	public function missing_wpcf7_notice() {
+		if ( ! current_user_can( 'activate_plugins' ) ) {
+			return;
+		}
+
 		if ( $this->has_wpcf7 ) {
 			$url  = esc_url( wp_nonce_url( admin_url( 'plugins.php?action=activate&plugin=' . $this->wpcf7_base ), 'activate-plugin_' . $this->wpcf7_base ) );
 			$link = '<a href="' . esc_url( $url ) . '">' . esc_html__( 'activate it', 'cf7-coder' ) . '</a>';
 		} else {
-			$url  = esc_url( wp_nonce_url( self_admin_url( 'update.php?action=install-plugin&plugin=wpcf7' ), 'install-plugin_wpcf7' ) );
+			$url  = esc_url( wp_nonce_url( self_admin_url( 'update.php?action=install-plugin&plugin=contact-form-7' ), 'install-plugin_contact-form-7' ) );
 			$link = '<a href="' . esc_url( $url ) . '">' . esc_html__( 'install it', 'cf7-coder' ) . '</a>';
 		}
 
 		/* translators: %s: link to install or activate Contact Form 7 plugin */
-		$message = sprintf( esc_html__( ' requires Contact Form 7! Please %s first and then activate this.', 'cf7-coder' ), $link );
+		$message = sprintf( esc_html__( ' does nothing without Contact Form 7. Please %s.', 'cf7-coder' ), $link );
 		echo '<div class="error"><p>' . esc_html( $this->plugin_name ) . wp_kses( $message, array( 'a' => array( 'href' => array() ) ) ) . '</p></div>';
 	}
 }
